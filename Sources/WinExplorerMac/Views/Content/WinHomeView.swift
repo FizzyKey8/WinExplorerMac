@@ -354,8 +354,22 @@ public struct Win11HomeView: View {
                         windowVM.presentContextMenu(for: fileItem, at: point)
                     }
                 },
-                onDragChanged: handleDragChanged,
-                onDragEnded: handleDragEnded
+                draggedURLsProvider: {
+                    tab.selectedURLs.isEmpty ? [pinned.url] : Array(tab.selectedURLs)
+                },
+                onPrepareDrag: {
+                    windowVM.dismissContextMenu()
+                    if !tab.selectedURLs.contains(pinned.url) {
+                        tab.selectedURLs = [pinned.url]
+                        tab.lastClickedURL = pinned.url
+                    }
+                },
+                acceptsFileDrop: true,
+                dropTargetURL: pinned.url,
+                onFileDrop: { urls, isCopy in
+                    windowVM.handleDroppedFileURLs(urls, to: pinned.url, isCopyOperation: isCopy)
+                    return true
+                }
             )
         )
     }
@@ -440,8 +454,23 @@ public struct Win11HomeView: View {
                     onRightClick: { point in
                         windowVM.presentContextMenu(for: item, at: point)
                     },
-                    onDragChanged: handleDragChanged,
-                    onDragEnded: handleDragEnded
+                    draggedURLsProvider: {
+                        tab.selectedURLs.isEmpty ? [item.url] : Array(tab.selectedURLs)
+                    },
+                    onPrepareDrag: {
+                        windowVM.dismissContextMenu()
+                        if !tab.selectedURLs.contains(item.url) {
+                            tab.selectedURLs = [item.url]
+                            tab.lastClickedURL = item.url
+                        }
+                    },
+                    onFileDragEnded: { operation in
+                        if operation == .move {
+                            for t in windowVM.tabs {
+                                t.reload(clearExisting: false)
+                            }
+                        }
+                    }
                 )
             }
         }

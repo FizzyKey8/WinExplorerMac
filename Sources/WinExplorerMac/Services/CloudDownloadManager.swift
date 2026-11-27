@@ -5,15 +5,15 @@ public final class CloudDownloadManager: ObservableObject {
     public static let shared = CloudDownloadManager()
 
     /// Item key -> download progress fraction (0.0 to 1.0)
-    @Published public private(set) var activeDownloads: [String: Double] = [:]
+    public private(set) var activeDownloads: [String: Double] = [:]
 
     /// Item keys that are downloaded and available locally
-    @Published public private(set) var downloadedKeys: Set<String> = []
+    public private(set) var downloadedKeys: Set<String> = []
 
     /// Item keys that have been explicitly evicted to cloud-only
-    @Published public private(set) var evictedKeys: Set<String> = []
+    public private(set) var evictedKeys: Set<String> = []
 
-    private let lock = NSLock()
+    private let lock = NSRecursiveLock()
     private var lastUIUpdate: [String: CFAbsoluteTime] = [:]
     private let openedCacheDir = URL(fileURLWithPath: "/tmp/WinExplorerMac_CloudOpened", isDirectory: true)
 

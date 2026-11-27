@@ -108,6 +108,12 @@ public struct MainExplorerWindowView: View {
         .onReceive(NotificationCenter.default.publisher(for: .win11TriggerArrowNavigation)) { notif in
             if let payload = notif.object as? ArrowNavigationPayload {
                 windowVM.navigateArrows(direction: payload.direction, extendSelection: payload.extendSelection)
+                windowVM.syncQuickLookIfVisible()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .win11TriggerQuickLookShortcut)) { _ in
+            if !isEditingTextOrRenaming(for: currentTab) && windowVM.activeContextMenu == nil {
+                windowVM.toggleQuickLookForSelection()
             }
         }
         .sheet(isPresented: $updateService.isUpdateModalPresented) {

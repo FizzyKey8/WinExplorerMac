@@ -124,8 +124,15 @@ public struct Win11AddressBarView: View {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 2) {
                                     ForEach(Array(tab.breadcrumbSegments.enumerated()), id: \.offset) { idx, segment in
+                                        let segmentDirURL: URL? = {
+                                            if case .directory(let url) = segment.destination { return url }
+                                            return nil
+                                        }()
                                         BreadcrumbSegmentButton(title: segment.title) {
                                             tab.navigate(to: segment.destination)
+                                        }
+                                        .win11FileDropTarget(destinationURL: segmentDirURL) { urls, dst, isCopy in
+                                            windowVM.handleDroppedFileURLs(urls, to: dst, isCopyOperation: isCopy)
                                         }
                                         .id("seg-\(idx)")
 

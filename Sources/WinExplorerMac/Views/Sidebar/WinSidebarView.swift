@@ -87,6 +87,9 @@ public struct Win11SidebarView: View {
                             ) {
                                 tab.navigate(to: dest)
                             }
+                            .win11FileDropTarget(destinationURL: pinned.url) { urls, dst, isCopy in
+                                windowVM.handleDroppedFileURLs(urls, to: dst, isCopyOperation: isCopy)
+                            }
                             .contextMenu {
                                 Button("Abrir") {
                                     tab.navigate(to: dest)
@@ -136,6 +139,9 @@ public struct Win11SidebarView: View {
                             ) {
                                 tab.navigate(to: dest)
                             }
+                            .win11FileDropTarget(destinationURL: vol.url) { urls, dst, isCopy in
+                                windowVM.handleDroppedFileURLs(urls, to: dst, isCopyOperation: isCopy)
+                            }
                             .contextMenu {
                                 Button("Abrir") {
                                     tab.navigate(to: dest)
@@ -165,6 +171,9 @@ public struct Win11SidebarView: View {
                         ) {
                             tab.navigate(to: .directory(appsURL))
                         }
+                        .win11FileDropTarget(destinationURL: appsURL) { urls, dst, isCopy in
+                            windowVM.handleDroppedFileURLs(urls, to: dst, isCopyOperation: isCopy)
+                        }
 
                         // Trash / Recycle Bin shortcut
                         let trashURL = FileSystemService.trashDirectoryURL
@@ -178,6 +187,9 @@ public struct Win11SidebarView: View {
                             trailingIcon: nil
                         ) {
                             tab.navigate(to: .directory(trashURL))
+                        }
+                        .win11FileDropTarget(destinationURL: trashURL) { urls, dst, isCopy in
+                            windowVM.handleDroppedFileURLs(urls, to: dst, isCopyOperation: isCopy)
                         }
                         .contextMenu {
                             Button("Abrir Papelera") {
@@ -375,6 +387,9 @@ private struct WinCloudDriveTreeItemView: View {
                 .buttonStyle(.plain)
             }
             .padding(.leading, 6)
+            .win11FileDropTarget(destinationURL: cloud.url) { urls, dst, isCopy in
+                windowVM.handleDroppedFileURLs(urls, to: dst, isCopyOperation: isCopy)
+            }
             .contextMenu {
                 Button("Abrir \(cloud.name)") {
                     tab.navigate(to: .directory(cloud.url))
@@ -520,6 +535,9 @@ private struct WinSidebarSubfolderNodeView: View {
                 .buttonStyle(.plain)
             }
             .padding(.leading, CGFloat(8 + level * 14))
+            .win11FileDropTarget(destinationURL: folder.url) { urls, dst, isCopy in
+                windowVM.handleDroppedFileURLs(urls, to: dst, isCopyOperation: isCopy)
+            }
             .contextMenu {
                 Button("Abrir") {
                     tab.navigate(to: .directory(folder.url))

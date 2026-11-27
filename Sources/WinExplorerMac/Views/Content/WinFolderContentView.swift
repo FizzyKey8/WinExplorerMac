@@ -11,6 +11,7 @@ public struct Win11FolderContentView: View {
     @State private var globalMarqueeRect: CGRect? = nil
     @State private var containerOrigin: CGPoint = .zero
     @State private var dragInitialSelection: Set<URL> = []
+    @State private var isCanvasDropTargeted: Bool = false
 
     public init(windowVM: ExplorerWindowViewModel, tab: ExplorerTabViewModel, clipboard: FileClipboardService) {
         self.windowVM = windowVM
@@ -65,7 +66,17 @@ public struct Win11FolderContentView: View {
                     windowVM.presentContextMenu(for: nil, at: point)
                 },
                 onDragChanged: handleDragChanged,
-                onDragEnded: handleDragEnded
+                onDragEnded: handleDragEnded,
+                acceptsFileDrop: tab.currentDirectoryURL != nil,
+                dropTargetURL: tab.currentDirectoryURL,
+                onDropTargetedChanged: { targeted in
+                    isCanvasDropTargeted = targeted
+                },
+                onFileDrop: { urls, isCopy in
+                    guard let dir = tab.currentDirectoryURL else { return false }
+                    windowVM.handleDroppedFileURLs(urls, to: dir, isCopyOperation: isCopy)
+                    return true
+                }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -102,6 +113,14 @@ public struct Win11FolderContentView: View {
                 .padding(.top, 10)
                 .padding(.trailing, 14)
                 .allowsHitTesting(false)
+            }
+        }
+        .overlay {
+            if isCanvasDropTargeted {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(Win11Theme.accentBlue(colorScheme), lineWidth: 2)
+                    .padding(4)
+                    .allowsHitTesting(false)
             }
         }
         .overlay {
@@ -182,7 +201,17 @@ public struct Win11FolderContentView: View {
                             windowVM.presentContextMenu(for: nil, at: point)
                         },
                         onDragChanged: handleDragChanged,
-                        onDragEnded: handleDragEnded
+                        onDragEnded: handleDragEnded,
+                        acceptsFileDrop: tab.currentDirectoryURL != nil,
+                        dropTargetURL: tab.currentDirectoryURL,
+                        onDropTargetedChanged: { targeted in
+                            isCanvasDropTargeted = targeted
+                        },
+                        onFileDrop: { urls, isCopy in
+                            guard let dir = tab.currentDirectoryURL else { return false }
+                            windowVM.handleDroppedFileURLs(urls, to: dir, isCopyOperation: isCopy)
+                            return true
+                        }
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -232,7 +261,17 @@ public struct Win11FolderContentView: View {
                             windowVM.presentContextMenu(for: nil, at: point)
                         },
                         onDragChanged: handleDragChanged,
-                        onDragEnded: handleDragEnded
+                        onDragEnded: handleDragEnded,
+                        acceptsFileDrop: tab.currentDirectoryURL != nil,
+                        dropTargetURL: tab.currentDirectoryURL,
+                        onDropTargetedChanged: { targeted in
+                            isCanvasDropTargeted = targeted
+                        },
+                        onFileDrop: { urls, isCopy in
+                            guard let dir = tab.currentDirectoryURL else { return false }
+                            windowVM.handleDroppedFileURLs(urls, to: dir, isCopyOperation: isCopy)
+                            return true
+                        }
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -304,7 +343,17 @@ public struct Win11FolderContentView: View {
                                 windowVM.presentContextMenu(for: nil, at: point)
                             },
                             onDragChanged: handleDragChanged,
-                            onDragEnded: handleDragEnded
+                            onDragEnded: handleDragEnded,
+                            acceptsFileDrop: tab.currentDirectoryURL != nil,
+                            dropTargetURL: tab.currentDirectoryURL,
+                            onDropTargetedChanged: { targeted in
+                                isCanvasDropTargeted = targeted
+                            },
+                            onFileDrop: { urls, isCopy in
+                                guard let dir = tab.currentDirectoryURL else { return false }
+                                windowVM.handleDroppedFileURLs(urls, to: dir, isCopyOperation: isCopy)
+                                return true
+                            }
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -373,6 +422,7 @@ struct Win11GridItemCell: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered: Bool = false
+    @State private var isDropTargeted: Bool = false
     @ObservedObject private var downloadManager = CloudDownloadManager.shared
 
     private var isSelected: Bool {
@@ -461,10 +511,15 @@ struct Win11GridItemCell: View {
         .zIndex(isRenaming ? 999 : 0)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isRenaming ? Color.clear : cellBackground)
+                .fill(isRenaming ? Color.clear : (isDropTargeted ? Win11Theme.accentBlue(colorScheme).opacity(0.20) : cellBackground))
                 .overlay(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .stroke((isSelected && !isRenaming) ? Win11Theme.selectionBorder(colorScheme) : Color.clear, lineWidth: 1)
+                        .stroke(
+                            isDropTargeted
+                                ? Win11Theme.accentBlue(colorScheme)
+                                : ((isSelected && !isRenaming) ? Win11Theme.selectionBorder(colorScheme) : Color.clear),
+                            lineWidth: isDropTargeted ? 1.5 : 1
+                        )
                 )
         )
         .background(
@@ -492,8 +547,34 @@ struct Win11GridItemCell: View {
                     onRightClick: { point in
                         windowVM.presentContextMenu(for: item, at: point)
                     },
-                    onDragChanged: onDragChanged,
-                    onDragEnded: onDragEnded
+                    draggedURLsProvider: {
+                        let ordered = tab.displayedItems.filter { tab.selectedURLs.contains($0.url) }.map(\.url)
+                        return ordered.isEmpty ? (tab.selectedURLs.isEmpty ? [item.url] : Array(tab.selectedURLs)) : ordered
+                    },
+                    onPrepareDrag: {
+                        windowVM.dismissContextMenu()
+                        if !tab.selectedURLs.contains(item.url) {
+                            tab.selectedURLs = [item.url]
+                            tab.lastClickedURL = item.url
+                        }
+                    },
+                    onFileDragEnded: { operation in
+                        if operation == .move {
+                            for t in windowVM.tabs {
+                                t.reload(clearExisting: false)
+                            }
+                        }
+                    },
+                    acceptsFileDrop: item.isDirectory,
+                    dropTargetURL: item.isDirectory ? item.url : nil,
+                    onDropTargetedChanged: { targeted in
+                        isDropTargeted = targeted
+                    },
+                    onFileDrop: { urls, isCopy in
+                        guard item.isDirectory else { return false }
+                        windowVM.handleDroppedFileURLs(urls, to: item.url, isCopyOperation: isCopy)
+                        return true
+                    }
                 )
             }
         }
@@ -520,6 +601,7 @@ struct Win11ListItemRow: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered: Bool = false
+    @State private var isDropTargeted: Bool = false
     @ObservedObject private var downloadManager = CloudDownloadManager.shared
 
     private var isSelected: Bool {
@@ -581,7 +663,11 @@ struct Win11ListItemRow: View {
         .zIndex(isRenaming ? 50 : 0)
         .background(
             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(isSelected ? Win11Theme.selectionFill(colorScheme) : (isHovered ? Win11Theme.hoverFill(colorScheme) : Color.clear))
+                .fill(isDropTargeted ? Win11Theme.accentBlue(colorScheme).opacity(0.20) : (isSelected ? Win11Theme.selectionFill(colorScheme) : (isHovered ? Win11Theme.hoverFill(colorScheme) : Color.clear)))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .stroke(isDropTargeted ? Win11Theme.accentBlue(colorScheme) : Color.clear, lineWidth: 1.5)
+                )
         )
         .background(
             GeometryReader { geo in
@@ -608,8 +694,34 @@ struct Win11ListItemRow: View {
                     onRightClick: { point in
                         windowVM.presentContextMenu(for: item, at: point)
                     },
-                    onDragChanged: onDragChanged,
-                    onDragEnded: onDragEnded
+                    draggedURLsProvider: {
+                        let ordered = tab.displayedItems.filter { tab.selectedURLs.contains($0.url) }.map(\.url)
+                        return ordered.isEmpty ? (tab.selectedURLs.isEmpty ? [item.url] : Array(tab.selectedURLs)) : ordered
+                    },
+                    onPrepareDrag: {
+                        windowVM.dismissContextMenu()
+                        if !tab.selectedURLs.contains(item.url) {
+                            tab.selectedURLs = [item.url]
+                            tab.lastClickedURL = item.url
+                        }
+                    },
+                    onFileDragEnded: { operation in
+                        if operation == .move {
+                            for t in windowVM.tabs {
+                                t.reload(clearExisting: false)
+                            }
+                        }
+                    },
+                    acceptsFileDrop: item.isDirectory,
+                    dropTargetURL: item.isDirectory ? item.url : nil,
+                    onDropTargetedChanged: { targeted in
+                        isDropTargeted = targeted
+                    },
+                    onFileDrop: { urls, isCopy in
+                        guard item.isDirectory else { return false }
+                        windowVM.handleDroppedFileURLs(urls, to: item.url, isCopyOperation: isCopy)
+                        return true
+                    }
                 )
             }
         }
@@ -627,6 +739,7 @@ private struct Win11DetailsTableRow: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered: Bool = false
+    @State private var isDropTargeted: Bool = false
     @ObservedObject private var downloadManager = CloudDownloadManager.shared
 
     private var isSelected: Bool {
@@ -710,10 +823,15 @@ private struct Win11DetailsTableRow: View {
         .zIndex(isRenaming ? 50 : 0)
         .background(
             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(rowBackground)
+                .fill(isDropTargeted ? Win11Theme.accentBlue(colorScheme).opacity(0.20) : rowBackground)
                 .overlay(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .stroke(isSelected ? Win11Theme.selectionBorder(colorScheme) : Color.clear, lineWidth: 1)
+                        .stroke(
+                            isDropTargeted
+                                ? Win11Theme.accentBlue(colorScheme)
+                                : (isSelected ? Win11Theme.selectionBorder(colorScheme) : Color.clear),
+                            lineWidth: isDropTargeted ? 1.5 : 1
+                        )
                 )
         )
         .background(
@@ -741,8 +859,34 @@ private struct Win11DetailsTableRow: View {
                     onRightClick: { point in
                         windowVM.presentContextMenu(for: item, at: point)
                     },
-                    onDragChanged: onDragChanged,
-                    onDragEnded: onDragEnded
+                    draggedURLsProvider: {
+                        let ordered = tab.displayedItems.filter { tab.selectedURLs.contains($0.url) }.map(\.url)
+                        return ordered.isEmpty ? (tab.selectedURLs.isEmpty ? [item.url] : Array(tab.selectedURLs)) : ordered
+                    },
+                    onPrepareDrag: {
+                        windowVM.dismissContextMenu()
+                        if !tab.selectedURLs.contains(item.url) {
+                            tab.selectedURLs = [item.url]
+                            tab.lastClickedURL = item.url
+                        }
+                    },
+                    onFileDragEnded: { operation in
+                        if operation == .move {
+                            for t in windowVM.tabs {
+                                t.reload(clearExisting: false)
+                            }
+                        }
+                    },
+                    acceptsFileDrop: item.isDirectory,
+                    dropTargetURL: item.isDirectory ? item.url : nil,
+                    onDropTargetedChanged: { targeted in
+                        isDropTargeted = targeted
+                    },
+                    onFileDrop: { urls, isCopy in
+                        guard item.isDirectory else { return false }
+                        windowVM.handleDroppedFileURLs(urls, to: item.url, isCopyOperation: isCopy)
+                        return true
+                    }
                 )
             }
         }

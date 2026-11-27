@@ -442,6 +442,146 @@ public final class ExplorerWindowViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Quick Look (Spacebar Native macOS Preview)
+    private func resolveSelectedItemsForQuickLook() -> [FileItem] {
+        let tab = activeTab
+        var selected: [FileItem] = []
+
+        if !tab.selectedURLs.isEmpty {
+            for item in tab.displayedItems where tab.selectedURLs.contains(item.url) {
+                selected.append(item)
+            }
+            if selected.isEmpty {
+                for recent in quickAccess.recentFiles where tab.selectedURLs.contains(recent.url) {
+                    selected.append(FileSystemService.shared.makeFileItem(from: recent))
+                }
+                for pinned in quickAccess.pinnedFolders where tab.selectedURLs.contains(pinned.url) {
+                    if let fi = FileSystemService.shared.makeFileItem(from: pinned.url) {
+                        selected.append(fi)
+                    }
+                }
+            }
+            if selected.isEmpty {
+                for url in tab.selectedURLs {
+                    if let fi = FileSystemService.shared.makeFileItem(from: url) {
+                        selected.append(fi)
+                    }
+                }
+            }
+        } else if let lastURL = tab.lastClickedURL {
+            if let item = tab.displayedItems.first(where: { $0.url == lastURL }) {
+                selected.append(item)
+            } else if let fi = FileSystemService.shared.makeFileItem(from: lastURL) {
+                selected.append(fi)
+            }
+        }
+
+        return selected
+    }
+
+    public func toggleQuickLookForSelection() {
+        activeContextMenu = nil
+        if QuickLookService.shared.isPanelVisible {
+            QuickLookService.shared.closeIfVisible()
+            return
+        }
+        let items = resolveSelectedItemsForQuickLook()
+        guard !items.isEmpty else { return }
+        QuickLookService.shared.togglePreview(for: items)
+    }
+
+    public func syncQuickLookIfVisible() {
+        guard QuickLookService.shared.isPanelVisible else { return }
+        let items = resolveSelectedItemsForQuickLook()
+        QuickLookService.shared.updatePreviewIfVisible(for: items)
+    }
+
+    // MARK: - Drag & Drop File Operations
+    public func handleDroppedFileURLs(_ rawURLs: [URL], to destinationDirectory: URL, isCopyOperation: Bool) {
+        activeContextMenu = nil
+        let dstStd = destinationDirectory.cleanFileURL
+
+        // Dropping onto Trash moves files to Trash
+        if dstStd == FileSystemService.trashDirectoryURL.cleanFileURL {
+            let trashable = rawURLs.map(\.cleanFileURL).filter { $0 != dstStd }
+            guard !trashable.isEmpty else { return }
+            Task.detached(priority: .userInitiated) { [weak self] in
+                guard let self = self else { return }
+                do {
+                    try FileSystemService.shared.moveToTrash(trashable)
+                    await MainActor.run {
+                        for url in trashable {
+                            self.quickAccess.removeRecentFile(url)
+                            self.activeTab.selectedURLs.remove(url)
+                        }
+                        self.activeTab.statusMessage = "\(trashable.count) elemento(s) movido(s) a la Papelera"
+                        for tab in self.tabs {
+                            tab.reload(clearExisting: false)
+                        }
+                    }
+                } catch {
+                    await MainActor.run {
+                        self.activeTab.errorMessage = error.localizedDescription
+                    }
+                }
+            }
+            return
+        }
+
+        // Validate dropped URLs (no self-drop, no dropping folder into its own descendant, no no-op move into same folder)
+        let validURLs = rawURLs.map(\.cleanFileURL).filter { src in
+            if src == dstStd { return false }
+            if dstStd.path.hasPrefix(src.path + "/") { return false }
+            if !isCopyOperation && src.deletingLastPathComponent().cleanFileURL == dstStd {
+                return false
+            }
+            return true
+        }
+
+        guard !validURLs.isEmpty else { return }
+
+        let count = validURLs.count
+        let isCut = !isCopyOperation
+        activeTab.statusMessage = isCut
+            ? "Moviendo \(count) elemento(s)..."
+            : "Copiando \(count) elemento(s)..."
+
+        Task.detached(priority: .userInitiated) { [weak self] in
+            guard let self = self else { return }
+            do {
+                let resultURLs = try FileSystemService.shared.copyOrMoveItems(
+                    validURLs,
+                    to: dstStd,
+                    isCutOperation: isCut,
+                    onProgress: { [weak self] current, total, itemName in
+                        Task { @MainActor in
+                            let action = isCut ? "Moviendo" : "Copiando"
+                            self?.activeTab.statusMessage = "\(action) (\(current)/\(total)): \(itemName)..."
+                        }
+                    }
+                )
+                await MainActor.run {
+                    if self.activeTab.currentDirectoryURL?.cleanFileURL == dstStd {
+                        self.activeTab.selectedURLs = Set(resultURLs)
+                    } else if isCut {
+                        for src in validURLs {
+                            self.activeTab.selectedURLs.remove(src)
+                        }
+                    }
+                    self.activeTab.statusMessage = "\(resultURLs.count) elemento(s) \(isCut ? "movido(s)" : "copiado(s)")"
+                    for tab in self.tabs {
+                        tab.reload(clearExisting: false)
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    self.activeTab.errorMessage = error.localizedDescription
+                    self.activeTab.statusMessage = nil
+                }
+            }
+        }
+    }
+
     public func openItem(_ item: FileItem, inNewTab: Bool = false, withApplication appURL: URL? = nil) {
         activeContextMenu = nil
         if item.isDirectory {

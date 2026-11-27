@@ -88,6 +88,7 @@ public struct WinExplorerApp: App {
         // so the app stays in the Dock and reopens the window on Dock click.
         window.isReleasedWhenClosed = false
         AppDelegate.mainExplorerWindow = window
+        QuickLookService.shared.attach(to: window)
 
         if !AppDelegate.configuredWindows.contains(ObjectIdentifier(window)) {
             AppDelegate.configuredWindows.insert(ObjectIdentifier(window))
@@ -167,6 +168,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     if Self.mainExplorerWindow == nil {
                         Self.mainExplorerWindow = window
                     }
+                    QuickLookService.shared.attach(to: window)
                     window.makeKeyAndOrderFront(nil)
                     visibleCount += 1
                 }
@@ -197,6 +199,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             // Don't intercept if a modal sheet is presented
             if NSApp.keyWindow?.attachedSheet != nil {
                 return event
+            }
+
+            // Spacebar (49) -> Toggle native macOS Quick Look preview
+            if event.keyCode == 49 &&
+                !event.modifierFlags.contains(.command) &&
+                !event.modifierFlags.contains(.option) &&
+                !event.modifierFlags.contains(.control) {
+                NotificationCenter.default.post(name: .win11TriggerQuickLookShortcut, object: nil)
+                return nil
             }
 
             // Return (36) or Keypad Enter (76) -> Open selected file / folder
@@ -431,4 +442,5 @@ public extension Notification.Name {
     static let win11TriggerOpenShortcut = Notification.Name("win11TriggerOpenShortcut")
     static let win11TriggerArrowNavigation = Notification.Name("win11TriggerArrowNavigation")
     static let win11TriggerGoBackShortcut = Notification.Name("win11TriggerGoBackShortcut")
+    static let win11TriggerQuickLookShortcut = Notification.Name("win11TriggerQuickLookShortcut")
 }
